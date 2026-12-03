@@ -579,6 +579,14 @@ textarea:focus {
   color: var(--muted);
   font-size: 0.75rem;
 }
+.export-menu .copyright {
+  margin: 0.2rem 0 0;
+  padding: 0.5rem 0.6rem 0.3rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
 /* Item menu berikon: ikon di kiri, judul dan keterangan di kanannya. */
 .export-menu button:has(> svg) {
   display: grid;
@@ -745,6 +753,12 @@ button:disabled {
 }
 .signin-gate strong {
   font-size: 1.25rem;
+}
+.signin-gate .copyright {
+  position: absolute;
+  bottom: 1rem;
+  color: var(--muted);
+  font-size: 0.75rem;
 }
 .signin-gate p {
   margin: 0;
