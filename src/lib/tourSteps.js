@@ -140,7 +140,7 @@ export const AI_TOUR = [
     text: 'Aplikasi ini menyiapkan prompt; Anda menjalankannya di asisten AI pilihan Anda, lalu menempelkan jawabannya di sini. Tidak ada data yang dikirim aplikasi ini ke layanan AI.'
   },
   { target: `${A} .seg`, title: 'Pilih jenis', text: 'Susun SOP baru dari uraian, impor SOP lama dari PDF/Word/foto, atau revisi SOP yang sedang dibuka.' },
-  { target: `${A} [data-help="step1"]`, title: '1. Uraikan', text: 'Tulis deskripsi proses atau instruksi revisi. Untuk impor, lampirkan berkas SOP lama di chat AI.' },
+  { target: `${A} [data-help="step1"]`, title: '1. Uraikan', text: 'Untuk SOP baru, isi formulirnya: nama SOP, pelaksana, urutan kegiatan, dan ketentuan. Isian opsional boleh dikosongkan. Untuk revisi, tulis instruksinya; untuk impor, lampirkan berkas SOP lama di chat AI.' },
   { target: `${A} [data-help="step2"]`, title: '2. Salin prompt', text: 'Prompt berisi aturan format SOP dan isian Anda. Bisa dilihat dulu sebelum disalin.' },
   { target: `${A} [data-help="step3"]`, title: '3. Kirim ke AI', text: 'Tempel prompt di chat asisten AI lalu kirim.' },
   { target: `${A} [data-help="step4"]`, title: '4. Tempel jawaban', text: 'Salin seluruh jawaban AI lalu tempel di sini.' },

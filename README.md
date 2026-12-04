@@ -171,7 +171,7 @@ Dibangun dengan Svelte 5 + Vite, jsPDF, vite-plugin-pwa, serta Firebase untuk Pu
 - Antarmuka memakai font [Inter](https://rsms.me/inter/).
 - Simpan/buka berkas `.sop` (berkas `.json` lama tetap bisa dibuka), seret-lepas berkas ke jendela, Undo/Redo.
 - **Asisten AI**: salin prompt siap pakai ke asisten AI, lalu tempel jawabannya untuk langsung
-  diedit dan diekspor. Bisa menyusun SOP baru dari deskripsi, **mengimpor SOP lama** (PDF, Word, foto/pindaian)
+  diedit dan diekspor. Bisa menyusun SOP baru dari formulir isian (nama, pelaksana, urutan kegiatan, ketentuan), **mengimpor SOP lama** (PDF, Word, foto/pindaian)
   yang dilampirkan di chat AI, termasuk diagram alir dan formatnya, atau **merevisi SOP yang sedang dibuka** sesuai
   instruksi ("pecah langkah 3", "rapikan keterangan").
 - **Cari & ganti** teks di seluruh dokumen (identitas, ketentuan, pelaksana, langkah), per kolom atau sekaligus.
@@ -208,8 +208,11 @@ Di browser lain, berkas diunduh.
 
 ### Asisten AI
 
-1. Klik **Asisten AI**, lalu tulis deskripsi singkat prosesnya (opsional).
-2. Klik **Salin** untuk menyalin prompt.
+1. Klik **Asisten AI**, lalu isi formulirnya dalam tiga halaman: **Identitas SOP** (nama SOP wajib; unit kerja,
+   nomor, tujuan), **Pelaksana dan alur** (pelaksana, urutan kegiatan berformat "Pelaksana: kegiatan (waktu)", titik
+   pemeriksaan/persetujuan), dan **Ketentuan** (dasar hukum, kualifikasi, keterkaitan, peralatan, peringatan,
+   pencatatan). Isian opsional yang dikosongkan diusulkan AI; yang diisi dipakai apa adanya.
+2. Di halaman **Prompt dan hasil**, klik **Salin** untuk menyalin prompt.
 3. Masukkan prompt ke asisten AI. Prompt berisi aturan format, contoh, serta nama dan NIP dekan bawaan sebagai pengesah,
    sehingga AI menjawab dengan JSON dokumen SOP.
 4. Salin jawabannya ke kolom **Tempel jawaban dari AI**, atau unduh berkas `.json` dari AI lalu buka seperti biasa.

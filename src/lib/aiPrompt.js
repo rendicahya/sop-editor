@@ -70,8 +70,41 @@ ${header}
 - Format teks: butir sections serta kolom kegiatan, kelengkapan, waktu, output, dan keterangan boleh memakai tag <b>tebal</b>, <i>miring</i>, dan <u>garis bawah</u> (boleh bertumpuk, mis. <b><i>…</i></b>). Jangan memakai Markdown (**…**) atau tag lain. Kolom lain selalu teks polos.
 - Daftar di dalam sel kolom langkah: satu butir per baris (dipisah \\n), diawali "• " untuk poin atau "1. ", "2. ", … untuk nomor.`;
 
-export function aiPrompt(description = '') {
-  const desc = description.trim() || '[TULIS DI SINI: nama SOP, unit kerja, siapa saja yang terlibat, dan urutan prosesnya]';
+/** Isian formulir "Susun SOP baru" di dialog Asisten AI. */
+export const blankSop = () => ({
+  nama: '', unit: '', nomor: '', tujuan: '', pelaksana: '', alur: '', keputusan: '',
+  dasarHukum: '', kualifikasi: '', keterkaitan: '', peralatan: '', peringatan: '', pencatatan: '', catatan: ''
+});
+
+/** Isian formulir sebagai deskripsi proses untuk prompt; '' bila belum ada yang diisi. */
+export function sopText(s = {}) {
+  const t = (v) => String(v ?? '').trim();
+  const out = [];
+  const line = (label, v) => t(v) && out.push(`${label}: ${t(v)}`);
+  const block = (label, v) => t(v) && out.push(`${label}:\n${t(v)}`);
+  line('Nama SOP', s.nama);
+  line('Unit kerja', s.unit);
+  line('Nomor SOP', s.nomor);
+  block('Tujuan dan ruang lingkup', s.tujuan);
+  block('Pelaksana (urutan kolom diagram alir)', s.pelaksana);
+  block('Urutan kegiatan', s.alur);
+  block('Titik pemeriksaan/persetujuan', s.keputusan);
+  block('Dasar hukum', s.dasarHukum);
+  block('Kualifikasi pelaksana', s.kualifikasi);
+  block('Keterkaitan', s.keterkaitan);
+  block('Peralatan/perlengkapan', s.peralatan);
+  block('Peringatan', s.peringatan);
+  block('Pencatatan dan pendataan', s.pencatatan);
+  block('Catatan lain', s.catatan);
+  return out.join('\n');
+}
+
+/** `sop`: isian formulir (lihat blankSop) atau teks deskripsi bebas. */
+export function aiPrompt(sop = '') {
+  const filled = typeof sop !== 'string';
+  const desc =
+    (filled ? sopText(sop) : sop.trim()) ||
+    '[TULIS DI SINI: nama SOP, unit kerja, siapa saja yang terlibat, dan urutan prosesnya]';
   const today = todayIso();
   const base = example();
   const sample = {
@@ -88,7 +121,10 @@ ${nomorRule()}
 - Tanggal: isi "tglPembuatan", "tglRevisi", dan "tglEfektif" dengan tanggal hari ini, "${today}" (format YYYY-MM-DD).
 - Pengesah: ${pengesahRule() ? `kecuali deskripsi menyebut pejabat lain, ${pengesahRule()}; kolom pengesah lainnya isi sesuai deskripsi atau ""` : 'isi jabatan, nama, dan NIP pengesah hanya bila deskripsi menyebutnya; bila tidak, isi "" tanpa mengarang'}.
 - Dasar hukum: gunakan peraturan yang benar-benar ada; bila ragu, tulis "[lengkapi: …]" alih-alih mengarang nomor peraturan.`)}
-- Tulis istilah asing dengan <i>miring</i>. Jangan memakai format tebal (<b>) sama sekali; format lain seperlunya saja.
+${filled ? `- Bagian yang disebut deskripsi (pelaksana, urutan kegiatan, dan butir dasar hukum, kualifikasi, keterkaitan, peralatan, peringatan, pencatatan) dipakai apa adanya: jangan diganti, dikurangi, atau ditambah. Lengkapi hanya yang tidak disebut.
+- Urutan kegiatan yang ditulis "Pelaksana: kegiatan" memakai pelaksana itu; waktu dalam kurung (mis. "(1 hari)") menjadi "waktu". Kegiatan tanpa pelaksana diberi pelaksana yang paling sesuai.
+- Titik pemeriksaan/persetujuan yang disebut menjadi langkah "decision" dengan tujuan cabang "tidak" sesuai deskripsi.
+` : ''}- Tulis istilah asing dengan <i>miring</i>. Jangan memakai format tebal (<b>) sama sekali; format lain seperlunya saja.
 - Gunakan bahasa Indonesia baku.
 
 CONTOH STRUKTUR (isi dengan proses di atas, jangan disalin isinya, kecuali nomor dan tanggal sesuai aturan di atas):
