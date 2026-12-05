@@ -14,6 +14,9 @@ import { docMeta } from './model.js';
  */
 export const PDF_PROTECT = ['none', 'lock', 'image'];
 
+/** Kolom "Aplikasi" (Creator) di properti PDF. */
+const CREATOR = 'SOP Editor oleh Randy Cahya Wihandika (https://rendicahya.github.io/sop-editor/)';
+
 /** `meta`: { title, author, subject, keywords } untuk properti PDF. */
 function newPdf(meta, protect) {
   const pdf = new jsPDF({
@@ -24,7 +27,7 @@ function newPdf(meta, protect) {
     // Kata sandi pemilik acak: tidak ada yang bisa membuka PDF dengan hak penuh untuk mencabut larangan.
     ...(protect !== 'none' && { encryption: { userPassword: '', ownerPassword: randomPassword(), userPermissions: ['print'] } })
   });
-  pdf.setProperties({ ...meta, creator: 'SOP Editor' });
+  pdf.setProperties({ ...meta, creator: CREATOR });
   return pdf;
 }
 
