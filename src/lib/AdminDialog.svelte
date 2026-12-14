@@ -176,10 +176,6 @@
   async function removeMember(m) {
     if (await ui.confirm(`Cabut akses ${m.email}? SOP buatannya tetap ada.`, { ok: 'Cabut akses', danger: true })) adminAct(() => F.removeMember(m.email));
   }
-  async function disableMember(m) {
-    const msg = `Nonaktifkan ${m.email}? Akun ini tidak bisa membuka Pustaka Daring sampai diaktifkan kembali. Peran, grup, dan SOP buatannya tetap tersimpan.`;
-    if (await ui.confirm(msg, { title: 'Nonaktifkan anggota', ok: 'Nonaktifkan', danger: true })) adminAct(() => F.setMember(m.email, m.role, m.groups, true));
-  }
   async function changeLimit() {
     const raw = await ui.prompt('Batas penyimpanan (MB)', String(Math.round(usage.limit / 1e6)), { title: 'Ubah batas penyimpanan', ok: 'Simpan', type: 'number' });
     const v = Number(raw);
@@ -307,7 +303,7 @@
               {#if m.disabled}
                 {@render ib('user-check', 'Aktifkan kembali', () => adminAct(() => F.setMember(m.email, m.role, m.groups, false)))}
               {:else}
-                {@render ib('user-x', self ? 'Anda tidak bisa menonaktifkan diri sendiri' : 'Nonaktifkan', () => disableMember(m), { disabled: self })}
+                {@render ib('user-x', self ? 'Anda tidak bisa menonaktifkan diri sendiri' : 'Nonaktifkan', () => adminAct(() => F.setMember(m.email, m.role, m.groups, true)), { disabled: self })}
               {/if}
               {@render ib('trash', self ? 'Anda tidak bisa mencabut akses sendiri' : 'Cabut akses', () => removeMember(m), { danger: true, disabled: self })}
             </li>
@@ -588,11 +584,14 @@
   .members li.off > span {
     color: var(--muted);
   }
-  .badge-off {
+  .admin .badge-off {
+    display: inline-block;
+    vertical-align: 1px;
     margin-left: 0.4rem;
-    padding: 0 0.35rem;
-    border-radius: 4px;
-    font-size: 0.7rem;
+    padding: 0 0.3rem;
+    border-radius: 3px;
+    font-size: 0.66rem;
+    line-height: 1.5;
     background: color-mix(in srgb, currentColor 12%, transparent);
   }
   .admin .groups-of {
