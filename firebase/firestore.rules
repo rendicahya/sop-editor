@@ -2,7 +2,7 @@ rules_version = '2';
 
 // Pustaka Daring. Satu-satunya penjaga data: aplikasi berjalan di browser, jadi semua batasan harus ada di sini.
 //
-//   members/{email}            { role: 'member' | 'admin', addedBy, addedAt, groups: [id grup] }
+//   members/{email}            { role: 'member' | 'admin', addedBy, addedAt, groups: [id grup], disabled?: bool }
 //   folders/{id}               { name, parent, custom, readers, editors, createdBy, createdByName, createdByEmail, createdAt }
 //   sops/{id}                  isi terkini beserta metadata; `folder` berisi id folder (tidak ada/null = tingkat utama)
 //   sops/{id}/versions/{rev}   isi yang tertimpa, tidak bisa diubah
@@ -42,8 +42,9 @@ service cloud.firestore {
     function memberPath() {
       return /databases/$(database)/documents/members/$(email());
     }
+    // Anggota yang dinonaktifkan admin (`disabled: true`) tetap terdaftar tetapi kehilangan semua akses.
     function isMember() {
-      return inDomain() && exists(memberPath());
+      return inDomain() && exists(memberPath()) && get(memberPath()).data.get('disabled', false) != true;
     }
     function isAdmin() {
       return isMember() && get(memberPath()).data.role == 'admin';
@@ -664,8 +665,9 @@ service cloud.firestore {
       function validMember(member) {
         return member.matches('^[^@/]+@(ub[.]ac[.]id|gmail[.]com)$')
           && member == member.lower()
-          && request.resource.data.keys().hasOnly(['role', 'addedBy', 'addedAt', 'groups'])
+          && request.resource.data.keys().hasOnly(['role', 'addedBy', 'addedAt', 'groups', 'disabled'])
           && request.resource.data.role in ['member', 'admin']
+          && request.resource.data.get('disabled', false) is bool
           && validGroups(request.resource.data)
           && request.resource.data.addedBy == email()
           && request.resource.data.addedAt == request.time;

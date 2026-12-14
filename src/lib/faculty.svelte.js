@@ -19,7 +19,8 @@ const EDITING_BEAT = 2 * 60 * 1000;
 const EDITING_EXPIRY = 5 * 60 * 1000;
 
 /**
- * status: idle | loading | out | domain (bukan akun @ub.ac.id atau @gmail.com) | notMember | in | error.
+ * status: idle | loading | out | domain (bukan akun @ub.ac.id atau @gmail.com) | notMember | disabled (dinonaktifkan admin)
+ * | in | error.
  * editing: sopId → daftar orang lain yang sedang mengedit.
  */
 // stale: isi Pustaka Daring diubah dari luar panelnya (mis. disalin dari Pustaka Lokal); panel memuat ulang saat tampil.
@@ -118,9 +119,9 @@ async function applyUser(u) {
   try {
     const { F, db } = await load();
     const m = await F.getDocFromServer(F.doc(db, 'members', user.email));
-    if (!m.exists()) {
+    if (!m.exists() || m.data().disabled) {
       rememberMember(null);
-      return Object.assign(faculty, { status: 'notMember', user, role: null, error: '' });
+      return Object.assign(faculty, { status: m.exists() ? 'disabled' : 'notMember', user, role: null, error: '' });
     }
     const role = m.data().role;
     if (role === 'admin') await ensureUsage();
@@ -915,13 +916,18 @@ export async function recountUsage() {
 export async function listMembers() {
   const { F, db } = await load();
   const snap = await F.getDocsFromServer(F.collection(db, 'members'));
-  return snap.docs.map((d) => ({ email: d.id, role: d.data().role, groups: d.data().groups ?? [] })).sort((a, b) => a.email.localeCompare(b.email));
+  return snap.docs
+    .map((d) => ({ email: d.id, role: d.data().role, groups: d.data().groups ?? [], disabled: d.data().disabled === true }))
+    .sort((a, b) => a.email.localeCompare(b.email));
 }
 
-/** `groups` ikut ditulis agar mengubah peran tidak mengeluarkan anggota dari grupnya. */
-export async function setMember(email, role, groups = []) {
+/**
+ * `groups` dan `disabled` ikut ditulis agar mengubah peran tidak mengeluarkan anggota dari grupnya atau
+ * mengaktifkannya kembali. Anggota nonaktif tetap terdaftar tetapi tidak bisa membuka Pustaka Daring.
+ */
+export async function setMember(email, role, groups = [], disabled = false) {
   const { F, db } = await load();
-  await F.setDoc(F.doc(db, 'members', email), { role, groups, addedBy: faculty.user.email, addedAt: F.serverTimestamp() });
+  await F.setDoc(F.doc(db, 'members', email), { role, groups, disabled, addedBy: faculty.user.email, addedAt: F.serverTimestamp() });
 }
 
 /**

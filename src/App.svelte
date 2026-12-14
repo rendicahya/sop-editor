@@ -1807,10 +1807,14 @@
     {#if faculty.status === 'out'}
       <p>Aplikasi ini hanya untuk akun yang sudah didaftarkan admin. Masuk dengan akun Google Anda.</p>
       <button class="btn primary" onclick={() => Faculty.signIn().catch((e) => ui.alert(e.message))}><Icon name="login" size={15} />Masuk dengan Google</button>
-    {:else if faculty.status === 'domain' || faculty.status === 'notMember'}
+    {:else if faculty.status === 'domain' || faculty.status === 'notMember' || faculty.status === 'disabled'}
       <p>
-        Akun <b>{faculty.user?.email}</b> belum terdaftar.
-        {faculty.status === 'domain' ? 'Hanya akun @ub.ac.id atau @gmail.com yang bisa didaftarkan.' : 'Hubungi admin untuk didaftarkan.'}
+        {#if faculty.status === 'disabled'}
+          Akun <b>{faculty.user?.email}</b> dinonaktifkan admin. Hubungi admin untuk mengaktifkannya kembali.
+        {:else}
+          Akun <b>{faculty.user?.email}</b> belum terdaftar.
+          {faculty.status === 'domain' ? 'Hanya akun @ub.ac.id atau @gmail.com yang bisa didaftarkan.' : 'Hubungi admin untuk didaftarkan.'}
+        {/if}
       </p>
       <div class="gate-actions">
         <button class="btn primary" onclick={() => Faculty.signOut().then(() => Faculty.signIn()).catch((e) => ui.alert(e.message))}><Icon name="users" size={15} />Ganti akun</button>

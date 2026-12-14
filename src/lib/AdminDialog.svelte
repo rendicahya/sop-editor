@@ -176,6 +176,10 @@
   async function removeMember(m) {
     if (await ui.confirm(`Cabut akses ${m.email}? SOP buatannya tetap ada.`, { ok: 'Cabut akses', danger: true })) adminAct(() => F.removeMember(m.email));
   }
+  async function disableMember(m) {
+    const msg = `Nonaktifkan ${m.email}? Akun ini tidak bisa membuka Pustaka Daring sampai diaktifkan kembali. Peran, grup, dan SOP buatannya tetap tersimpan.`;
+    if (await ui.confirm(msg, { title: 'Nonaktifkan anggota', ok: 'Nonaktifkan', danger: true })) adminAct(() => F.setMember(m.email, m.role, m.groups, true));
+  }
   async function changeLimit() {
     const raw = await ui.prompt('Batas penyimpanan (MB)', String(Math.round(usage.limit / 1e6)), { title: 'Ubah batas penyimpanan', ok: 'Simpan', type: 'number' });
     const v = Number(raw);
@@ -294,12 +298,17 @@
           {#each members as m (m.email)}
             {@const self = m.email === faculty.user.email}
             {@const gn = groupNames(m)}
-            <li>
-              <span>{m.email}{self ? ' (Anda)' : ''}{#if gn.length}<small class="groups-of">{gn.join(', ')}</small>{/if}</span>
-              <select value={m.role} disabled={self} aria-label={`Peran ${m.email}`} onchange={(e) => adminAct(() => F.setMember(m.email, e.currentTarget.value, m.groups))}>
+            <li class:off={m.disabled}>
+              <span>{m.email}{self ? ' (Anda)' : ''}{#if m.disabled}<small class="badge-off">Nonaktif</small>{/if}{#if gn.length}<small class="groups-of">{gn.join(', ')}</small>{/if}</span>
+              <select value={m.role} disabled={self} aria-label={`Peran ${m.email}`} onchange={(e) => adminAct(() => F.setMember(m.email, e.currentTarget.value, m.groups, m.disabled))}>
                 <option value="member">Anggota</option>
                 <option value="admin">Admin</option>
               </select>
+              {#if m.disabled}
+                {@render ib('user-check', 'Aktifkan kembali', () => adminAct(() => F.setMember(m.email, m.role, m.groups, false)))}
+              {:else}
+                {@render ib('user-x', self ? 'Anda tidak bisa menonaktifkan diri sendiri' : 'Nonaktifkan', () => disableMember(m), { disabled: self })}
+              {/if}
               {@render ib('trash', self ? 'Anda tidak bisa mencabut akses sendiri' : 'Cabut akses', () => removeMember(m), { danger: true, disabled: self })}
             </li>
           {/each}
@@ -575,6 +584,16 @@
     flex: 1;
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+  .members li.off > span {
+    color: var(--muted);
+  }
+  .badge-off {
+    margin-left: 0.4rem;
+    padding: 0 0.35rem;
+    border-radius: 4px;
+    font-size: 0.7rem;
+    background: color-mix(in srgb, currentColor 12%, transparent);
   }
   .admin .groups-of {
     display: block;

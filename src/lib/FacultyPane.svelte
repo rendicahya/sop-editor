@@ -1728,6 +1728,9 @@
       {:else if faculty.status === 'notMember'}
         <p><strong>{faculty.user.email}</strong> belum terdaftar sebagai anggota. Minta admin Pustaka Daring mendaftarkan akun ini.</p>
         <button class="btn" onclick={() => F.recheck()}><Icon name="refresh" size={15} />Periksa lagi</button>
+      {:else if faculty.status === 'disabled'}
+        <p><strong>{faculty.user.email}</strong> dinonaktifkan admin. Minta admin Pustaka Daring mengaktifkannya kembali.</p>
+        <button class="btn" onclick={() => F.recheck()}><Icon name="refresh" size={15} />Periksa lagi</button>
       {:else if faculty.status === 'error'}
         <p class="error">{faculty.error}</p>
         <button class="btn" onclick={() => (faculty.user ? F.recheck() : F.start())}><Icon name="refresh" size={15} />Coba lagi</button>

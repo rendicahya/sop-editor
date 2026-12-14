@@ -939,6 +939,25 @@ describe('anggota', () => {
     await deleteDoc(doc(as('adm'), 'members/bud@ub.ac.id'));
     await assertFails(getDoc(doc(as('bud'), 'sops/s')));
   });
+  it('anggota nonaktif kehilangan akses sampai diaktifkan kembali, tetapi masih bisa membaca statusnya', async () => {
+    const set = (disabled) => setDoc(doc(as('adm'), 'members/bud@ub.ac.id'), { role: 'member', groups: [], disabled, addedBy: 'adm@ub.ac.id', addedAt: serverTimestamp() });
+    await given('ali', 's', 'public');
+    await assertSucceeds(set(true));
+    await assertFails(getDoc(doc(as('bud'), 'sops/s')));
+    await assertFails(getDocs(collection(as('bud'), 'members')));
+    await assertSucceeds(getDoc(doc(as('bud'), 'members/bud@ub.ac.id')));
+    await assertSucceeds(set(false));
+    await assertSucceeds(getDoc(doc(as('bud'), 'sops/s')));
+  });
+  it('admin tidak bisa menonaktifkan dirinya sendiri; nilai disabled harus boolean', async () => {
+    await assertFails(updateDoc(doc(as('adm'), 'members/adm@ub.ac.id'), { disabled: true }));
+    await assertFails(setDoc(doc(as('adm'), 'members/adm@ub.ac.id'), { role: 'admin', disabled: true, addedBy: 'adm@ub.ac.id', addedAt: serverTimestamp() }));
+    await assertFails(setDoc(doc(as('adm'), 'members/bud@ub.ac.id'), { role: 'member', disabled: 'ya', addedBy: 'adm@ub.ac.id', addedAt: serverTimestamp() }));
+  });
+  it('admin nonaktif kehilangan hak admin', async () => {
+    await setDoc(doc(as('adm'), 'members/bud@ub.ac.id'), { role: 'admin', disabled: true, addedBy: 'adm@ub.ac.id', addedAt: serverTimestamp() });
+    await assertFails(setDoc(doc(as('bud'), 'members/baru@ub.ac.id'), { role: 'member', addedBy: 'bud@ub.ac.id', addedAt: serverTimestamp() }));
+  });
 });
 
 describe('grup', () => {
