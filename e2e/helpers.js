@@ -31,6 +31,12 @@ export async function seed(path, fields) {
   if (!r.ok) throw new Error(`seed ${path}: ${await r.text()}`);
 }
 
+/** Membaca dokumen Firestore dengan hak penuh; hasilnya `fields` format REST, atau null bila tidak ada. */
+export async function readDoc(path) {
+  const r = await fetch(DOCS + path, { headers: { Authorization: 'Bearer owner' } });
+  return r.ok ? (await r.json()).fields : null;
+}
+
 /** Emulator dikosongkan, lalu diisi admin adm@ub.ac.id dan penghitung penyimpanan. */
 export async function resetCloud(members = { 'adm@ub.ac.id': 'admin' }) {
   await fetch(`${FIRESTORE}/emulator/v1/projects/${PROJECT}/databases/(default)/documents`, { method: 'DELETE' });

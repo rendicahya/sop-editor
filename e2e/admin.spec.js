@@ -1,0 +1,119 @@
+import { test, expect, resetCloud, seed, readDoc, signIn, answer } from './helpers.js';
+
+const s = (v) => ({ stringValue: v });
+const arr = (...ids) => ({ arrayValue: { values: ids.map(s) } });
+
+/** Membuka dialog Admin pada halaman `page` ('Anggota', 'Grup', ...). */
+async function openAdmin(page, name = 'Anggota') {
+  await page.getByRole('button', { name: 'Admin', exact: true }).click();
+  const d = page.locator('dialog[data-help="admin"]');
+  await d.locator('nav').getByRole('button', { name }).click();
+  return d;
+}
+const row = (d, email) => d.locator('ul.members > li').filter({ hasText: email });
+const menu = (page) => page.locator('.ctx');
+const emails = (d) => d.locator('ul.members > li > span').evaluateAll((els) => els.flatMap((e) => e.textContent.match(/^[^\s@]+@(ub\.ac\.id|gmail\.com)/)?.[0] ?? []));
+
+test.beforeEach(async () => {
+  await resetCloud();
+  await seed('groups/g1', { name: s('Prodi Informatika') });
+  await seed('members/ani@ub.ac.id', { role: s('member'), groups: arr('g1') });
+  await seed('members/budi@ub.ac.id', { role: s('member') });
+  await seed('members/citra@gmail.com', { role: s('admin') });
+});
+
+test('menonaktifkan dan mengaktifkan kembali anggota', async ({ page }) => {
+  await signIn(page);
+  const d = await openAdmin(page);
+  await row(d, 'budi@ub.ac.id').getByRole('button', { name: 'Nonaktifkan' }).click();
+  await expect(row(d, 'budi@ub.ac.id').locator('.badge-off')).toHaveText('Nonaktif');
+  await expect.poll(async () => (await readDoc('members/budi@ub.ac.id')).disabled?.booleanValue).toBe(true);
+  // Akun sendiri tidak bisa dinonaktifkan.
+  await expect(row(d, 'adm@ub.ac.id').getByRole('button', { name: 'Anda tidak bisa menonaktifkan diri sendiri' })).toHaveAttribute('aria-disabled', 'true');
+
+  await row(d, 'budi@ub.ac.id').getByRole('button', { name: 'Aktifkan kembali' }).click();
+  await expect(row(d, 'budi@ub.ac.id').locator('.badge-off')).toHaveCount(0);
+  await expect.poll(async () => (await readDoc('members/budi@ub.ac.id')).disabled?.booleanValue).toBe(false);
+});
+
+test('akun nonaktif tertahan di layar masuk', async ({ page }) => {
+  await seed('members/budi@ub.ac.id', { role: s('member'), disabled: { booleanValue: true } });
+  await page.goto('');
+  await page.waitForFunction(() => window.__facultyLogin);
+  await page.getByRole('button', { name: 'Masuk dengan Google' }).first().waitFor();
+  await page.evaluate(() => window.__facultyLogin('budi@ub.ac.id', 'Budi'));
+  await expect(page.locator('.signin-gate')).toContainText('dinonaktifkan admin');
+});
+
+test('menu klik kanan anggota dan grup', async ({ page }) => {
+  await signIn(page);
+  const d = await openAdmin(page);
+  await row(d, 'budi@ub.ac.id').click({ button: 'right' });
+  await expect(menu(page)).toContainText('budi@ub.ac.id');
+  await menu(page).getByRole('menuitemcheckbox', { name: 'Admin' }).click();
+  await expect(row(d, 'budi@ub.ac.id').locator('select')).toHaveValue('admin');
+
+  await row(d, 'budi@ub.ac.id').click({ button: 'right' });
+  await menu(page).getByRole('menuitemcheckbox', { name: 'Prodi Informatika' }).click();
+  await expect(row(d, 'budi@ub.ac.id')).toContainText('Prodi Informatika');
+
+  // Akun sendiri: peran dan cabut akses tidak tersedia.
+  await row(d, 'adm@ub.ac.id').click({ button: 'right' });
+  await expect(menu(page).getByRole('menuitem', { name: 'Cabut akses' })).toHaveAttribute('aria-disabled', 'true');
+  await page.keyboard.press('Escape');
+  await expect(menu(page)).toHaveCount(0);
+
+  await d.locator('nav').getByRole('button', { name: 'Grup' }).click();
+  await d.locator('.group-head').filter({ hasText: 'Prodi Informatika' }).click({ button: 'right' });
+  await menu(page).getByRole('menuitem', { name: 'Ubah nama' }).click();
+  await answer(page, 'Simpan', 'Prodi TI');
+  await expect(d.locator('.group-head')).toContainText('Prodi TI');
+  await expect(d.locator('.group-head')).toContainText('2 anggota');
+});
+
+test('cari, saring, dan ubah banyak anggota sekaligus', async ({ page }) => {
+  await signIn(page);
+  const d = await openAdmin(page);
+  await expect.poll(() => emails(d)).toEqual(['adm@ub.ac.id', 'ani@ub.ac.id', 'budi@ub.ac.id', 'citra@gmail.com']);
+
+  await d.getByRole('searchbox', { name: 'Cari anggota' }).fill('gmail');
+  await expect.poll(() => emails(d)).toEqual(['citra@gmail.com']);
+  await d.getByRole('searchbox', { name: 'Cari anggota' }).fill('informatika'); // nama grup
+  await expect.poll(() => emails(d)).toEqual(['ani@ub.ac.id']);
+  await d.getByRole('searchbox', { name: 'Cari anggota' }).fill('');
+  const filter = d.getByRole('combobox', { name: 'Saring anggota' });
+  await filter.selectOption('admin');
+  await expect.poll(() => emails(d)).toEqual(['adm@ub.ac.id', 'citra@gmail.com']);
+  await filter.selectOption('nogroup');
+  await expect.poll(() => emails(d)).toEqual(['adm@ub.ac.id', 'budi@ub.ac.id', 'citra@gmail.com']);
+  await expect(d.locator('.selbar')).toContainText('3 dari 4 anggota');
+
+  // Masukkan budi dan citra ke grup sekaligus.
+  await d.getByRole('checkbox', { name: 'Pilih budi@ub.ac.id' }).check();
+  await d.getByRole('checkbox', { name: 'Pilih citra@gmail.com' }).check();
+  await expect(d.locator('.selbar')).toContainText('2 dipilih');
+  await d.locator('.selbar').getByRole('button', { name: 'Grup' }).click();
+  await menu(page).getByRole('menuitemcheckbox', { name: 'Prodi Informatika' }).click();
+  await expect(page.locator('.toast')).toContainText('2 anggota dimasukkan ke grup Prodi Informatika');
+  await expect.poll(() => emails(d)).toEqual(['adm@ub.ac.id']);
+  await filter.selectOption({ label: 'Prodi Informatika' });
+  await expect.poll(() => emails(d)).toEqual(['ani@ub.ac.id', 'budi@ub.ac.id', 'citra@gmail.com']);
+
+  // Pilih semua yang tampil, lalu nonaktifkan lewat klik kanan.
+  await d.getByRole('checkbox', { name: 'Pilih semua yang tampil' }).check();
+  await row(d, 'ani@ub.ac.id').click({ button: 'right' });
+  await expect(menu(page)).toContainText('3 anggota dipilih');
+  await menu(page).getByRole('menuitem', { name: 'Nonaktifkan' }).click();
+  await expect(d.locator('.badge-off')).toHaveCount(3);
+  await expect.poll(async () => (await readDoc('members/citra@gmail.com')).role?.stringValue).toBe('admin');
+
+  // Cabut akses semua, termasuk akun sendiri yang dilewati.
+  await filter.selectOption('');
+  await d.getByRole('checkbox', { name: 'Pilih semua yang tampil' }).check();
+  await d.locator('.selbar').getByRole('button', { name: 'Lainnya…' }).click();
+  await menu(page).getByRole('menuitem', { name: 'Cabut akses' }).click();
+  await expect(page.locator('dialog.ask[open]')).toContainText('Cabut akses 3 anggota? SOP buatan mereka tetap ada. Akun Anda sendiri dilewati.');
+  await answer(page, 'Cabut akses');
+  await expect.poll(() => emails(d)).toEqual(['adm@ub.ac.id']);
+  expect(await readDoc('members/ani@ub.ac.id')).toBeNull();
+});

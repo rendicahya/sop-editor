@@ -1,5 +1,6 @@
 <script>
   import { untrack } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import * as F from './faculty.svelte.js';
   import { faculty } from './faculty.svelte.js';
   import Icon from './Icon.svelte';
@@ -85,6 +86,9 @@
   async function refreshAdmin() {
     try {
       [usage, members, groups] = await Promise.all([F.getUsage(), F.listMembers(), F.listGroups()]);
+      const known = new Set(members.map((m) => m.email));
+      for (const e of picked) if (!known.has(e)) picked.delete(e);
+      if (filter.startsWith('g:') && !groups.some((g) => `g:${g.id}` === filter)) filter = '';
     } catch (e) {
       ui.alert(e.message);
     }
@@ -246,6 +250,94 @@
     ];
   }
 
+  // Cari dan saring daftar anggota. filter: '' | 'admin' | 'member' | 'off' | 'nogroup' | 'g:<id grup>'.
+  let q = $state('');
+  let filter = $state('');
+  function matches(m) {
+    const t = q.trim().toLowerCase();
+    if (t && !m.email.includes(t) && !groupNames(m).some((n) => n.toLowerCase().includes(t))) return false;
+    if (filter === 'admin' || filter === 'member') return m.role === filter;
+    if (filter === 'off') return m.disabled;
+    if (filter === 'nogroup') return !m.groups.length;
+    if (filter.startsWith('g:')) return m.groups.includes(filter.slice(2));
+    return true;
+  }
+  const shown = $derived(members.filter(matches));
+  const filtering = $derived(!!q.trim() || !!filter);
+
+  // Pilihan untuk tindakan sekaligus. Yang berlaku hanya yang sedang tampil.
+  const picked = new SvelteSet();
+  const pickedList = $derived(shown.filter((m) => picked.has(m.email)));
+  const allPicked = $derived(shown.length > 0 && pickedList.length === shown.length);
+  const pickAll = (on) => shown.forEach((m) => (on ? picked.add(m.email) : picked.delete(m.email)));
+  const isSelf = (m) => m.email === faculty.user.email;
+
+  /** Menerapkan `patch` ({ role } atau { disabled }) pada `list`, kecuali akun sendiri dan yang sudah sesuai. */
+  function bulkSet(list, patch, what) {
+    const [k, v] = Object.entries(patch)[0];
+    const todo = list.filter((m) => !isSelf(m) && (k === 'disabled' ? !!m.disabled : m[k]) !== v);
+    if (!todo.length) return;
+    adminAct(async () => {
+      await F.setMembers(todo.map((m) => ({ ...m, ...patch })));
+      onnotify(`${todo.length} anggota ${what}.`);
+    });
+  }
+  function bulkGroup(list, g, on) {
+    const sel = new Set(list.map((m) => m.email));
+    const cur = inGroup(g).map((m) => m.email);
+    const emails = on ? [...new Set([...cur, ...sel])] : cur.filter((e) => !sel.has(e));
+    adminAct(async () => {
+      await F.setGroupMembers(g.id, emails, members);
+      onnotify(`${sel.size} anggota ${on ? 'dimasukkan ke' : 'dikeluarkan dari'} grup ${g.name}.`);
+    });
+  }
+  async function bulkRemove(list) {
+    const todo = list.filter((m) => !isSelf(m));
+    if (!todo.length) return;
+    const note = todo.length < list.length ? ' Akun Anda sendiri dilewati.' : '';
+    if (!(await ui.confirm(`Cabut akses ${todo.length} anggota? SOP buatan mereka tetap ada.${note}`, { ok: 'Cabut akses', danger: true }))) return;
+    const emails = todo.map((m) => m.email);
+    adminAct(async () => {
+      await F.removeMembers(emails);
+      emails.forEach((e) => picked.delete(e));
+      onnotify(`Akses ${emails.length} anggota dicabut.`);
+    });
+  }
+  const roleItems = (list) => {
+    const tip = list.some(isSelf) ? 'Peran akun Anda sendiri tidak diubah' : '';
+    return [
+      { label: 'Jadikan anggota', icon: 'user', title: tip, disabled: !list.some((m) => !isSelf(m) && m.role !== 'member'), run: () => bulkSet(list, { role: 'member' }, 'dijadikan anggota') },
+      { label: 'Jadikan admin', icon: 'settings', title: tip, disabled: !list.some((m) => !isSelf(m) && m.role !== 'admin'), run: () => bulkSet(list, { role: 'admin' }, 'dijadikan admin') }
+    ];
+  };
+  // Grup yang sudah berisi semua yang dipilih dicentang; diklik untuk mengeluarkan mereka. Selain itu, memasukkan.
+  const groupItems = (list) =>
+    groups.map((g) => {
+      const k = list.filter((m) => m.groups.includes(g.id)).length;
+      return { label: g.name, checked: k === list.length, hint: k && k < list.length ? `${k}/${list.length}` : '', run: () => bulkGroup(list, g, k < list.length) };
+    });
+  function bulkMenu(list) {
+    const items = [{ head: `${list.length} anggota dipilih` }, ...roleItems(list)];
+    if (groups.length) items.push({ sep: true }, { head: 'Grup' }, ...groupItems(list));
+    items.push(
+      { sep: true },
+      { label: 'Salin email', icon: 'copy', run: () => copyText(list.map((m) => m.email).join(', '), `${list.length} email`) },
+      { label: 'Nonaktifkan', icon: 'user-x', disabled: !list.some((m) => !isSelf(m) && !m.disabled), run: () => bulkSet(list, { disabled: true }, 'dinonaktifkan') },
+      { label: 'Aktifkan kembali', icon: 'user-check', disabled: !list.some((m) => m.disabled), run: () => bulkSet(list, { disabled: false }, 'diaktifkan kembali') },
+      { label: 'Cabut akses', icon: 'trash', danger: true, disabled: !list.some((m) => !isSelf(m)), run: () => bulkRemove(list) },
+      { sep: true },
+      { label: 'Batalkan pilihan', icon: 'x', run: () => picked.clear() }
+    );
+    return items;
+  }
+  /** Klik kanan pada baris yang ikut dipilih bersama yang lain membuka menu untuk semua yang dipilih. */
+  const rowMenu = (e, m) => openMenu(e, picked.has(m.email) && pickedList.length > 1 ? bulkMenu(pickedList) : memberMenu(m));
+  /** Menu di bawah tombol bilah pilihan. */
+  function menuBelow(e, items) {
+    const r = e.currentTarget.getBoundingClientRect();
+    menu = { x: r.left, y: r.bottom + 2, items };
+  }
+
 
   const size = (n) => (n >= 1e6 ? `${(n / 1e6).toLocaleString('id-ID', { maximumFractionDigits: 1 })} MB` : `${Math.ceil(n / 1000).toLocaleString('id-ID')} KB`);
   const percent = $derived(usage ? Math.min(100, (usage.bytes / usage.limit) * 100) : 0);
@@ -353,11 +445,38 @@
           <button class="btn primary add-btn" disabled={!newEmail.trim()}><Icon name="plus" size={15} />{emailCount > 1 ? `Tambah ${emailCount}` : 'Tambah'}</button>
         </form>
         {#if emailCount > 1}<small class="muted">{emailCount} email akan ditambahkan.</small>{/if}
+        <div class="row">
+          <input type="search" bind:value={q} placeholder="Cari email atau nama grup" aria-label="Cari anggota" />
+          <select bind:value={filter} aria-label="Saring anggota">
+            <option value="">Semua</option>
+            <option value="admin">Admin</option>
+            <option value="member">Anggota</option>
+            <option value="off">Nonaktif</option>
+            {#if groups.length}
+              <option value="nogroup">Tanpa grup</option>
+              <optgroup label="Grup">
+                {#each groups as g (g.id)}<option value={`g:${g.id}`}>{g.name}</option>{/each}
+              </optgroup>
+            {/if}
+          </select>
+        </div>
+        <div class="selbar" role="toolbar" aria-label="Tindakan untuk anggota yang dipilih">
+          <label class="pickall" title={allPicked ? 'Batal pilih semua' : 'Pilih semua yang tampil'}>
+            <input type="checkbox" checked={allPicked} indeterminate={pickedList.length > 0 && !allPicked} disabled={!shown.length} onchange={(e) => pickAll(e.currentTarget.checked)} aria-label="Pilih semua yang tampil" />
+            {#if pickedList.length}<strong>{pickedList.length} dipilih</strong>{:else if filtering}{shown.length} dari {members.length} anggota{:else}Pilih untuk mengubah sekaligus{/if}
+          </label>
+          {#if pickedList.length}
+            <button type="button" class="btn small" aria-haspopup="menu" onclick={(e) => menuBelow(e, roleItems(pickedList))}><Icon name="user" size={14} />Peran</button>
+            {#if groups.length}<button type="button" class="btn small" aria-haspopup="menu" onclick={(e) => menuBelow(e, groupItems(pickedList))}><Icon name="users" size={14} />Grup</button>{/if}
+            <button type="button" class="btn small" aria-haspopup="menu" onclick={(e) => menuBelow(e, bulkMenu(pickedList))}>Lainnya…</button>
+          {/if}
+        </div>
         <ul class="members">
-          {#each members as m (m.email)}
+          {#each shown as m (m.email)}
             {@const self = m.email === faculty.user.email}
             {@const gn = groupNames(m)}
-            <li class:off={m.disabled} oncontextmenu={(e) => openMenu(e, memberMenu(m))}>
+            <li class:off={m.disabled} class:picked={picked.has(m.email)} oncontextmenu={(e) => rowMenu(e, m)}>
+              <input type="checkbox" class="pick" checked={picked.has(m.email)} onchange={(e) => (e.currentTarget.checked ? picked.add(m.email) : picked.delete(m.email))} aria-label={`Pilih ${m.email}`} />
               <span>{m.email}{self ? ' (Anda)' : ''}{#if m.disabled}<small class="badge-off">Nonaktif</small>{/if}{#if gn.length}<small class="groups-of">{gn.join(', ')}</small>{/if}</span>
               <select value={m.role} disabled={self} aria-label={`Peran ${m.email}`} onchange={(e) => adminAct(() => F.setMember(m.email, e.currentTarget.value, m.groups, m.disabled))}>
                 <option value="member">Anggota</option>
@@ -370,6 +489,8 @@
               {/if}
               {@render ib('trash', self ? 'Anda tidak bisa mencabut akses sendiri' : 'Cabut akses', () => removeMember(m), { danger: true, disabled: self })}
             </li>
+          {:else}
+            <li class="empty">{members.length ? 'Tidak ada anggota yang cocok.' : 'Memuat…'}</li>
           {/each}
         </ul>
       </section>
@@ -647,6 +768,39 @@
   }
   .members li.off > span {
     color: var(--muted);
+  }
+  .members li.picked {
+    background: var(--accent-soft);
+  }
+  .members li.empty {
+    color: var(--muted);
+  }
+  .members input.pick,
+  .pickall input {
+    width: auto;
+    flex: none;
+    margin: 0;
+  }
+  .selbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 2rem;
+    margin-top: 0.6rem;
+    padding: 0 0.6rem;
+    font-size: 0.82rem;
+    color: var(--muted);
+  }
+  .selbar .pickall {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-right: auto;
+    cursor: pointer;
+  }
+  .selbar strong {
+    color: var(--text);
   }
   .admin .badge-off {
     display: inline-block;

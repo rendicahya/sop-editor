@@ -162,7 +162,7 @@ export const ADMIN_TOUR = [
     page: 'members',
     target: `${M} [data-help="members"]`,
     title: 'Anggota',
-    text: 'Hanya email yang terdaftar di sini yang bisa memakai aplikasi. Tempel beberapa email sekaligus, pilih peran, dan grupnya.'
+    text: 'Hanya email yang terdaftar di sini yang bisa memakai aplikasi. Tempel beberapa email sekaligus, pilih peran, dan grupnya. Cari atau saring daftarnya, centang beberapa untuk mengubah peran, grup, atau status sekaligus, dan klik kanan baris untuk menu.'
   },
   {
     page: 'groups',

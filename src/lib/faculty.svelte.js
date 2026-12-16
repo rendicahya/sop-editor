@@ -957,6 +957,30 @@ export async function removeMember(email) {
   await F.deleteDoc(F.doc(db, 'members', email));
 }
 
+/**
+ * Menulis banyak anggota sekaligus, seperti setMember. `list`: [{ email, role, groups, disabled }] berisi nilai baru.
+ * Akun sendiri jangan ikut: aturan server menolak perubahan peran sendiri.
+ */
+export async function setMembers(list) {
+  const { F, db } = await load();
+  for (let i = 0; i < list.length; i += WRITE_CHUNK) {
+    const b = F.writeBatch(db);
+    for (const m of list.slice(i, i + WRITE_CHUNK)) {
+      b.set(F.doc(db, 'members', m.email), { role: m.role, groups: m.groups, disabled: !!m.disabled, addedBy: faculty.user.email, addedAt: F.serverTimestamp() });
+    }
+    await b.commit();
+  }
+}
+
+export async function removeMembers(emails) {
+  const { F, db } = await load();
+  for (let i = 0; i < emails.length; i += WRITE_CHUNK) {
+    const b = F.writeBatch(db);
+    emails.slice(i, i + WRITE_CHUNK).forEach((e) => b.delete(F.doc(db, 'members', e)));
+    await b.commit();
+  }
+}
+
 // ---- Grup: semua anggota bisa melihat untuk memberi hak akses, hanya admin yang mengelola ----
 
 export async function listGroups() {
