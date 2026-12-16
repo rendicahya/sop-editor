@@ -6,6 +6,7 @@
   import * as ui from './ask.svelte.js';
   import { dismiss } from './dismiss.js';
   import TourButton from './TourButton.svelte';
+  import ContextMenu from './ContextMenu.svelte';
   import { ADMIN_TOUR } from './tourSteps.js';
   import { DEFAULTS, DEFAULT_FIELDS, defaultsMeta, applyDefaults } from './appDefaults.svelte.js';
 
@@ -19,7 +20,7 @@
     ['storage', 'Penyimpanan', 'gauge', 'Pemakaian dan batas penyimpanan']
   ];
   let view = $state('defaults');
-  let dialog;
+  let dialog = $state();
   // Tur singkat: langkah ber-`page` membuka halaman itu dulu.
   const tourSteps = ADMIN_TOUR.map((s) => (s.page ? { ...s, before: () => (view = s.page) } : s));
 
@@ -183,6 +184,68 @@
   }
   const recount = () => adminAct(() => F.recountUsage());
 
+  // Menu klik kanan untuk baris anggota dan grup. Tombol Menu / Shift+F10 pada tombol di baris juga membukanya.
+  let menu = $state(null);
+  function openMenu(e, items) {
+    e.preventDefault();
+    let { clientX: x, clientY: y } = e;
+    if (!x && !y) {
+      const r = e.currentTarget.getBoundingClientRect();
+      [x, y] = [r.left + 24, r.top + r.height / 2];
+    }
+    menu = { x, y, items };
+  }
+  async function copyText(text, what) {
+    try {
+      await navigator.clipboard.writeText(text);
+      onnotify(`${what} disalin.`);
+    } catch {
+      ui.alert('Tidak bisa menyalin ke clipboard.');
+    }
+  }
+  const setMember = (m, patch) => {
+    const v = { role: m.role, groups: m.groups, disabled: !!m.disabled, ...patch };
+    adminAct(() => F.setMember(m.email, v.role, v.groups, v.disabled));
+  };
+  function memberMenu(m) {
+    const self = m.email === faculty.user.email;
+    const items = [
+      { head: m.email },
+      { label: 'Anggota', icon: 'user', checked: m.role === 'member', disabled: self, title: self ? 'Anda tidak bisa mengubah peran sendiri' : '', run: () => m.role !== 'member' && setMember(m, { role: 'member' }) },
+      { label: 'Admin', icon: 'settings', checked: m.role === 'admin', disabled: self, title: self ? 'Anda tidak bisa mengubah peran sendiri' : '', run: () => m.role !== 'admin' && setMember(m, { role: 'admin' }) }
+    ];
+    if (groups.length) {
+      items.push({ sep: true }, { head: 'Grup' });
+      for (const g of groups) {
+        const on = m.groups.includes(g.id);
+        items.push({ label: g.name, checked: on, run: () => toggleInGroup(g, m, !on) });
+      }
+    }
+    items.push(
+      { sep: true },
+      { label: 'Salin email', icon: 'copy', run: () => copyText(m.email, 'Email') },
+      m.disabled
+        ? { label: 'Aktifkan kembali', icon: 'user-check', run: () => setMember(m, { disabled: false }) }
+        : { label: 'Nonaktifkan', icon: 'user-x', disabled: self, title: self ? 'Anda tidak bisa menonaktifkan diri sendiri' : '', run: () => setMember(m, { disabled: true }) },
+      { label: 'Cabut akses', icon: 'trash', danger: true, disabled: self, title: self ? 'Anda tidak bisa mencabut akses sendiri' : '', run: () => removeMember(m) }
+    );
+    return items;
+  }
+  function groupMenu(g) {
+    const shown = openGroup === g.id;
+    const emails = inGroup(g).map((m) => m.email);
+    return [
+      { head: g.name },
+      { label: shown ? 'Tutup daftar anggota' : 'Atur anggota grup', icon: 'users', run: () => (openGroup = shown ? null : g.id) },
+      { label: 'Salin email anggota', icon: 'copy', disabled: !emails.length, run: () => copyText(emails.join(', '), `${emails.length} email`) },
+      { sep: true },
+      { label: 'Ubah nama', icon: 'pencil', run: () => renameGroup(g) },
+      { label: 'Duplikat beserta anggotanya', icon: 'copy', run: () => duplicateGroup(g) },
+      { sep: true },
+      { label: 'Hapus grup', icon: 'trash', danger: true, run: () => deleteGroup(g) }
+    ];
+  }
+
 
   const size = (n) => (n >= 1e6 ? `${(n / 1e6).toLocaleString('id-ID', { maximumFractionDigits: 1 })} MB` : `${Math.ceil(n / 1000).toLocaleString('id-ID')} KB`);
   const percent = $derived(usage ? Math.min(100, (usage.bytes / usage.limit) * 100) : 0);
@@ -294,7 +357,7 @@
           {#each members as m (m.email)}
             {@const self = m.email === faculty.user.email}
             {@const gn = groupNames(m)}
-            <li class:off={m.disabled}>
+            <li class:off={m.disabled} oncontextmenu={(e) => openMenu(e, memberMenu(m))}>
               <span>{m.email}{self ? ' (Anda)' : ''}{#if m.disabled}<small class="badge-off">Nonaktif</small>{/if}{#if gn.length}<small class="groups-of">{gn.join(', ')}</small>{/if}</span>
               <select value={m.role} disabled={self} aria-label={`Peran ${m.email}`} onchange={(e) => adminAct(() => F.setMember(m.email, e.currentTarget.value, m.groups, m.disabled))}>
                 <option value="member">Anggota</option>
@@ -324,7 +387,7 @@
               {@const shown = openGroup === g.id}
               {@const count = inGroup(g).length}
               <li class="group">
-                <div class="group-head">
+                <div class="group-head" role="presentation" oncontextmenu={(e) => openMenu(e, groupMenu(g))}>
                   <span>{g.name} <small class="groups-of">{count} anggota</small></span>
                   {@render ib('users', shown ? 'Tutup daftar anggota' : 'Atur anggota grup', () => (openGroup = shown ? null : g.id), { on: shown, expanded: shown })}
                   {@render ib('pencil', 'Ubah nama grup', () => renameGroup(g))}
@@ -346,6 +409,7 @@
       {/if}
     </div>
   </div>
+  {#if menu}<ContextMenu x={menu.x} y={menu.y} items={menu.items} host={dialog} onclose={() => (menu = null)} />{/if}
 </dialog>
 
 <style>
