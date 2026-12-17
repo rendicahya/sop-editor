@@ -6,7 +6,7 @@
   import { layoutDocument, pagesOf, PDF_PARTS } from './lib/layout.js';
   import { exportPdf, exportPdfBook, sopFromPdf, PDF_PROTECT } from './lib/pdf.js';
   import { fontSource, useSystemCalibri, useCalibriFiles } from './lib/fonts.js';
-  import { saveJson, openJsonFile, slug, sopName, downloadBlob } from './lib/files.js';
+  import { saveJson, openJsonFile, slug, sopName, downloadBlob, rememberHandle, recallHandle, pruneHandles } from './lib/files.js';
   import Preview from './lib/Preview.svelte';
   import FormatBar from './lib/FormatBar.svelte';
   import PdfPreviewDialog from './lib/PdfPreviewDialog.svelte';
@@ -275,7 +275,7 @@
     Faculty.releaseEditing();
   }
 
-  /** Mengembalikan tab setelah muat ulang. Riwayat undo dan handle berkas tidak ikut (tidak tersimpan). */
+  /** Mengembalikan tab setelah muat ulang. Riwayat undo tidak ikut; handle berkas menyusul dari IndexedDB. */
   function resumeSession(s) {
     stash.clear();
     for (const t of s.tabs) {
@@ -291,7 +291,28 @@
     restore(a.json);
     clean = a.dirty ? null : a.json;
     setEmpty(s.empty);
+    // Handle berkas dari IndexedDB: "Simpan" tetap menimpa berkas yang sama (browser meminta izin sekali).
+    for (const t of s.tabs) {
+      recallHandle(t.id, t.fileName).then((h) => {
+        if (!h) return;
+        rememberHandle(t.id, h); // diperbarui agar tidak dibuang pruneHandles
+        if (t.id === tabs.active) {
+          if (!app.fileHandle && app.fileName === h.name) app.fileHandle = h;
+        } else {
+          const st = stash.get(t.id);
+          if (st && !st.handle) st.handle = h;
+        }
+      });
+    }
   }
+
+  // Handle berkas tab aktif dicatat setiap berubah (dibuka, disimpan, pindah tab), untuk dipulihkan setelah muat ulang.
+  // Catatan lama tidak dihapus saat handle kosong: recallHandle hanya memakainya bila nama berkas tab masih sama.
+  $effect(() => {
+    const id = tabs.active;
+    const h = app.fileHandle;
+    if (id && h) rememberHandle(id, h);
+  });
 
   function syncFlags() {
     canUndo = past.length > 0;
@@ -1335,6 +1356,7 @@
 
   onMount(() => {
     Faculty.start();
+    pruneHandles();
     const session = loadSession();
     if (session) {
       resumeSession(session);
