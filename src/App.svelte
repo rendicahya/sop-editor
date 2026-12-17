@@ -722,12 +722,34 @@
     saveOpen = true;
   }
 
+  // Tab yang tersimpan di Pustaka Lokal, untuk subjudul di kepala dan tooltip tab. Diperiksa ulang saat
+  // daftar tab berubah, setelah menyimpan, dan saat dialog Pustaka ditutup (entri bisa dihapus di sana).
+  let libIds = $state([]);
+  let libTick = $state(0);
+  $effect(() => {
+    const ids = tabs.list.map((t) => t.id);
+    if (libraryOpen) return;
+    libTick;
+    let live = true;
+    Promise.all(ids.map((id) => getEntry(id).then((e) => (e ? id : null), () => null))).then((r) => {
+      if (live) libIds = r.filter(Boolean);
+    });
+    return () => (live = false);
+  });
+  /** Tempat SOP di tab `t` tersimpan: Pustaka Daring / Pustaka Lokal, ditambah nama berkasnya bila ada. */
+  function whereSaved(t, fileName) {
+    const home = t.remote ? 'Pustaka Daring' : libIds.includes(t.id) ? 'Pustaka Lokal' : '';
+    return [home, fileName].filter(Boolean).join(' · ') || 'Belum pernah disimpan';
+  }
+  const savedWhere = $derived(empty || !activeTab ? '' : whereSaved(activeTab, app.fileName));
+
   async function saveToLibrary() {
     checkpoint();
     const { id, remote } = activeTab;
     const saved = saveMark();
     try {
       await saveDoc(id, JSON.stringify(app.doc), app.fileName);
+      libTick++;
       if (!(await getEntry(id))) return notify('Dokumen masih kosong, belum ada yang disimpan');
       if (!remote) saved(); // SOP daring: perubahannya tetap belum masuk ke Pustaka Daring
       notify('Tersimpan di Pustaka Lokal');
@@ -1409,7 +1431,7 @@
       <img src="./favicon.svg" alt="" width="26" height="26" />
       <div>
         <strong>SOP Editor</strong>
-        <small>{app.fileName ?? 'Belum disimpan ke berkas'}</small>
+        {#if savedWhere}<small>{savedWhere}</small>{/if}
       </div>
     </div>
     <nav class="toolbar">
@@ -1576,7 +1598,7 @@
           class="doc-tab"
           class:active={t.id === tabs.active}
           class:dragged={t.id === draggedTab}
-          title={(t.id === tabs.active ? app.fileName : t.fileName) ?? 'Belum disimpan ke berkas'}
+          title={whereSaved(t, t.id === tabs.active ? app.fileName : t.fileName)}
           role="presentation"
           draggable="true"
           ondragstart={(e) => {
