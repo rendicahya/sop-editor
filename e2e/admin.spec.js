@@ -117,3 +117,36 @@ test('cari, saring, dan ubah banyak anggota sekaligus', async ({ page }) => {
   await expect.poll(() => emails(d)).toEqual(['adm@ub.ac.id']);
   expect(await readDoc('members/ani@ub.ac.id')).toBeNull();
 });
+
+test('batas riwayat versi memangkas versi lama saat SOP disimpan', async ({ page }) => {
+  await signIn(page);
+  const d = await openAdmin(page, 'Penyimpanan');
+  const input = d.getByRole('spinbutton', { name: 'Jumlah versi yang disimpan' });
+  await expect(input).toBeEnabled();
+  await expect(input).toHaveValue('');
+  await input.fill('2');
+  await d.locator('[data-help="history-limit"]').getByRole('button', { name: 'Simpan' }).click();
+  await expect.poll(async () => (await readDoc('config/history'))?.sops?.integerValue).toBe('2');
+  await page.keyboard.press('Escape');
+
+  const revs = await page.evaluate(async () => {
+    const F = await import('/sop-editor/src/lib/faculty.svelte.js');
+    const M = await import('/sop-editor/src/lib/model.js');
+    const doc = M.emptyDocument();
+    doc.header.namaSop = 'SOP Riwayat';
+    let { id, rev } = await F.uploadSop(doc, 'SOP Riwayat');
+    for (let i = 1; i <= 4; i++) {
+      doc.steps[1].kegiatan = `Langkah ${i}`;
+      ({ rev } = await F.saveSop(id, doc, rev));
+    }
+    window.__histId = id;
+    return rev;
+  });
+  expect(revs).toBe(5);
+  // Pemangkasan berjalan di latar: tersisa dua versi terbaru (rev 3 dan 4) dari empat versi lama.
+  await expect
+    .poll(() => page.evaluate(async () => (await (await import('/sop-editor/src/lib/faculty.svelte.js')).listVersions(window.__histId)).map((v) => v.rev)))
+    .toEqual([4, 3]);
+  const sop = await readDoc(`sops/${await page.evaluate(() => window.__histId)}`);
+  expect(Number(sop.totalBytes.integerValue)).toBeGreaterThan(Number(sop.size.integerValue));
+});

@@ -11,6 +11,7 @@ rules_version = '2';
 //   locks/{sopId}              kunci edit: SOP yang sedang dibuka untuk diedit (lihat bagian Kunci edit)
 //   stats/usage                { bytes, limit, lastSop }: hanya admin yang bisa membaca
 //   stats/capacity             tanpa isi: boleh dibaca selama pustaka belum penuh
+//   config/history             { sops, rps }: jumlah versi riwayat yang disimpan per dokumen (admin; 0 = tanpa batas)
 //
 //   groups/{id}                { name }: hanya admin yang mengelola; anggotanya tercatat di members/{email}.groups
 //
@@ -283,15 +284,14 @@ service cloud.firestore {
         && request.resource.data.savedBy == parent.updatedBy
         && request.resource.data.savedByName == parent.updatedByName;
     }
-    // Riwayat hanya terhapus bersama dokumennya.
+    // Riwayat terhapus bersama dokumennya, atau satu per satu lewat isHistoryPrune.
     function canDeleteVersion(k, id, rev) {
       let parent = get(sopPath(k, id)).data;
       return isMember() && (
         // Ikut terhapus bersama SOP-nya (hapus permanen dari recycle bin).
         (parent.deletedBy != null && (parent.deletedBy == uid() || isAdmin()) && !existsAfter(sopPath(k, id)))
         // Membersihkan riwayat lama: lihat isHistoryPrune.
-        || (parent.deletedBy == null
-          && isOwnerOrAdmin(parent)
+        || (canEdit(parent)
           && existsAfter(sopPath(k, id))
           && getAfter(sopPath(k, id)).data.get('prunedRev', null) == rev
           && getAfter(sopPath(k, id)).data.get('prunedAt', null) == request.time)
@@ -300,16 +300,27 @@ service cloud.firestore {
     function versionPath(k, id, rev) {
       return /databases/$(database)/documents/$(k)/$(id)/versions/$(rev);
     }
-    // Membersihkan riwayat lama (pemilik dan admin): satu versi per penulisan. Ruang yang dipakainya dikembalikan ke
-    // totalBytes SOP dan penghitung pustaka, dan `prunedRev` menunjuk versi yang dihapus dalam penulisan yang sama.
+    // Batas jumlah versi riwayat per dokumen yang diatur admin: config/history { sops, rps }, 0 atau tidak ada = tanpa batas.
+    function historyPath() {
+      return /databases/$(database)/documents/config/history;
+    }
+    // Versi `rev` sudah di luar batas: lebih lama dari `keep` versi terbaru sebelum isi terkini (revisi r.rev).
+    function beyondKeep(k, rev, r) {
+      return exists(historyPath())
+        && get(historyPath()).data.get(k, 0) > 0
+        && int(rev) < r.rev - get(historyPath()).data.get(k, 0);
+    }
+    // Membersihkan riwayat lama: satu versi per penulisan. Pemilik dan admin boleh menghapus versi mana pun; pemegang
+    // hak edit hanya versi di luar batas admin (dipangkas otomatis setelah menyimpan). Ruang yang dipakainya dikembalikan
+    // ke totalBytes SOP dan penghitung pustaka, dan `prunedRev` menunjuk versi yang dihapus dalam penulisan yang sama.
     function isHistoryPrune(k, id, d, r) {
       return changed().hasOnly(['totalBytes', 'prunedRev', 'prunedAt'])
         && isMember()
         && r.deletedBy == null
-        && isOwnerOrAdmin(r)
         && d.prunedRev is string
         && d.prunedAt == request.time
-        && exists(versionPath(k, id, d.prunedRev))
+        && exists(versionPath(k, id, d.prunedRev)) // id versi selalu angka revisi, jadi int() di beyondKeep aman
+        && (isOwnerOrAdmin(r) || (canEdit(r) && beyondKeep(k, d.prunedRev, r)))
         && !existsAfter(versionPath(k, id, d.prunedRev))
         && d.totalBytes == r.totalBytes - get(versionPath(k, id, d.prunedRev)).data.size
         && usageChangedBy(k, -get(versionPath(k, id, d.prunedRev)).data.size);
@@ -633,6 +644,19 @@ service cloud.firestore {
     match /config/rps {
       allow read: if isMember();
       allow create, update: if isAdmin() && validRpsDefaults(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // ---- Batas riwayat versi (lihat beyondKeep) ----
+    function validKeep(v) {
+      return v is int && v >= 0 && v <= 1000;
+    }
+    match /config/history {
+      allow read: if isMember();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['sops', 'rps'])
+        && validKeep(request.resource.data.get('sops', 0))
+        && validKeep(request.resource.data.get('rps', 0));
       allow delete: if isAdmin();
     }
 

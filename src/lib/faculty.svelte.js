@@ -489,7 +489,7 @@ const goneError = () => new FacultyError('gone', 'SOP ini sudah dihapus, atau ha
 export async function saveSop(id, doc, baseRev, { overwrite = false } = {}) {
   const { F, db } = await load();
   const ref = F.doc(db, 'sops', id);
-  return F.runTransaction(db, async (tx) => {
+  const r = await F.runTransaction(db, async (tx) => {
     const cur = await readForWrite(tx, ref);
     if (cur.rev !== baseRev && !overwrite) {
       throw new FacultyError('conflict', 'SOP ini sudah diubah orang lain.', { by: cur.updatedByName, at: ms(cur.updatedAt) });
@@ -499,6 +499,8 @@ export async function saveSop(id, doc, baseRev, { overwrite = false } = {}) {
     writeContent(F, db, tx, ref, cur, c);
     return { rev: cur.rev + 1, title: c.title };
   }).catch(failed);
+  if (!r.unchanged) trimHistory(id, r.rev);
+  return r;
 }
 
 /**
@@ -508,12 +510,14 @@ export async function saveSop(id, doc, baseRev, { overwrite = false } = {}) {
 export async function renameSop(id, title) {
   const { F, db } = await load();
   const ref = F.doc(db, 'sops', id);
-  return F.runTransaction(db, async (tx) => {
+  const r = await F.runTransaction(db, async (tx) => {
     const cur = await readForWrite(tx, ref);
     const c = cloudJson(JSON.parse(cur.json), title);
     writeContent(F, db, tx, ref, cur, c);
     return { from: cur.rev, rev: cur.rev + 1, title: c.title };
   }).catch(failed);
+  trimHistory(id, r.rev);
+  return r;
 }
 
 /** Kode pustaka (mis. "A.1"): hanya tampil di pustaka, tidak masuk isi SOP, jadi tidak membuat versi baru. '' = tanpa kode. */
@@ -526,10 +530,12 @@ export async function setSopCode(id, code) {
 export async function restoreVersion(id, version) {
   const { F, db } = await load();
   const ref = F.doc(db, 'sops', id);
-  await F.runTransaction(db, async (tx) => {
+  const rev = await F.runTransaction(db, async (tx) => {
     const cur = await readForWrite(tx, ref);
     writeContent(F, db, tx, ref, cur, cloudJson(JSON.parse(version.json), cur.title));
+    return cur.rev + 1;
   }).catch(failed);
+  trimHistory(id, rev);
 }
 
 /**
@@ -549,6 +555,51 @@ export async function pruneVersion(id, rev) {
     tx.update(ref, { totalBytes: cur.totalBytes - size, prunedRev: String(rev), prunedAt: F.serverTimestamp() });
     tx.update(F.doc(db, 'stats/usage'), { bytes: F.increment(-size), lastSop: id });
   }).catch(failed);
+}
+
+// ---- Batas riwayat (config/history, diatur admin; lihat beyondKeep di aturan) ----
+
+const HISTORY_DOC = 'config/history';
+const KIND = 'sops';
+export const KEEP_MAX = 1000; // sama dengan validKeep di firestore.rules
+const TRIM_STEP = 50; // versi berlebih yang dihapus sekali jalan; sisanya pada simpanan berikutnya
+
+/** Jumlah versi riwayat yang disimpan per SOP; 0 = tanpa batas. */
+export async function getKeepVersions() {
+  const { F, db } = await load();
+  const snap = await F.getDoc(F.doc(db, HISTORY_DOC));
+  const n = snap.exists() ? snap.data()[KIND] : 0;
+  return Number.isInteger(n) && n > 0 ? n : 0;
+}
+
+/** Admin: mengubah batas (0 = tanpa batas). Riwayat yang berlebih dipangkas saat SOP-nya disimpan berikutnya. */
+export async function setKeepVersions(n) {
+  const { F, db } = await load();
+  await F.setDoc(F.doc(db, HISTORY_DOC), { [KIND]: n }, { merge: true }).catch((e) => {
+    throw new Error(e?.code === 'permission-denied' ? 'Server menolak. Hanya admin yang bisa mengubah batas riwayat.' : readable(e));
+  });
+}
+
+/**
+ * Menghapus versi yang melebihi batas setelah SOP disimpan sebagai revisi `rev`. Berjalan di latar, berurutan per SOP
+ * agar simpanan beruntun tidak memangkas versi yang sama bersamaan. Kegagalan (mis. luring, atau orang lain sedang
+ * memangkas) diabaikan karena akan dicoba lagi pada simpanan berikutnya.
+ */
+const trimming = new Map();
+function trimHistory(id, rev) {
+  const run = (trimming.get(id) ?? Promise.resolve()).then(() => trimNow(id, rev));
+  trimming.set(id, run);
+  run.then(() => trimming.get(id) === run && trimming.delete(id));
+}
+async function trimNow(id, rev) {
+  try {
+    const keep = await getKeepVersions();
+    if (!keep) return;
+    const { F, db } = await load();
+    const q = F.query(F.collection(db, KIND, id, 'versions'), F.where('rev', '<', rev - keep));
+    const old = (await F.getDocsFromServer(q)).docs.map((d) => d.data().rev).sort((a, b) => a - b);
+    for (const r of old.slice(0, TRIM_STEP)) await pruneVersion(id, r);
+  } catch {}
 }
 
 /**

@@ -449,6 +449,59 @@ describe('membersihkan riwayat lama', () => {
     cur = await read('s');
     await assertSucceeds(save(as('bud'), 'bud', 's', cur, '{"a":4444}'));
   });
+
+  describe('batas riwayat dari admin', () => {
+    const keep = (data) => seed((db) => setDoc(doc(db, 'config/history'), data));
+    it('pemegang hak edit bisa menghapus versi di luar batas, tetapi tidak yang masih di dalamnya', async () => {
+      await keep({ sops: 1 });
+      const cur = await withHistory(); // rev 3; versi 1 dan 2, batas 1 menyisakan versi 2
+      await assertFails(prune(as('bud'), 's', cur, 2, bytes('{"a":22}')));
+      await assertSucceeds(prune(as('bud'), 's', cur, 1, v1));
+    });
+    it('batas milik RPS atau 0 tidak berlaku untuk SOP', async () => {
+      await keep({ rps: 1 });
+      let cur = await withHistory();
+      await assertFails(prune(as('bud'), 's', cur, 1, v1));
+      await keep({ sops: 0 });
+      await assertFails(prune(as('bud'), 's', cur, 1, v1));
+    });
+    it('pemilik tetap bisa menghapus versi mana pun; yang tidak punya hak edit tetap tidak bisa', async () => {
+      await keep({ sops: 1 });
+      await create(as('ali'), 'ali', 'p');
+      let cur = await read('p');
+      await save(as('ali'), 'ali', 'p', cur, '{"a":22}');
+      cur = await read('p');
+      await save(as('ali'), 'ali', 'p', cur, '{"a":333}');
+      cur = await read('p');
+      await assertFails(prune(as('bud'), 'p', cur, 1, v1));
+      await assertSucceeds(prune(as('ali'), 'p', cur, 2, bytes('{"a":22}')));
+    });
+    it('versi tetap tidak bisa dihapus tanpa menandai SOP-nya', async () => {
+      await keep({ sops: 1 });
+      await withHistory();
+      await assertFails(deleteDoc(doc(as('bud'), 'sops/s/versions/1')));
+    });
+  });
+});
+
+describe('batas riwayat', () => {
+  const ref = (u) => doc(as(u), 'config/history');
+  it('admin mengatur; anggota hanya membaca; bukan anggota tidak bisa membaca', async () => {
+    await assertSucceeds(setDoc(ref('adm'), { sops: 10 }));
+    await assertSucceeds(setDoc(ref('adm'), { rps: 5 }, { merge: true }));
+    await assertSucceeds(getDoc(ref('ali')));
+    await assertFails(getDoc(ref('out')));
+    await assertFails(setDoc(ref('ali'), { sops: 1 }));
+    await assertFails(deleteDoc(ref('ali')));
+  });
+  it('nilainya bilangan bulat 0 sampai 1000 tanpa kunci lain', async () => {
+    await assertSucceeds(setDoc(ref('adm'), { sops: 0 }));
+    await assertFails(setDoc(ref('adm'), { sops: -1 }));
+    await assertFails(setDoc(ref('adm'), { sops: 1001 }));
+    await assertFails(setDoc(ref('adm'), { sops: 2.5 }));
+    await assertFails(setDoc(ref('adm'), { sops: '3' }));
+    await assertFails(setDoc(ref('adm'), { sops: 3, extra: 1 }));
+  });
 });
 
 describe('komentar', () => {

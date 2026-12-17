@@ -18,7 +18,7 @@
     ['defaults', 'Bawaan SOP baru', 'filePlus', 'Kop, awalan nomor, dan pengesah untuk SOP baru'],
     ['members', 'Anggota', 'user', 'Daftarkan anggota dan atur perannya'],
     ['groups', 'Grup', 'users', 'Kelompok anggota untuk memberi hak akses sekaligus'],
-    ['storage', 'Penyimpanan', 'gauge', 'Pemakaian dan batas penyimpanan']
+    ['storage', 'Penyimpanan', 'gauge', 'Pemakaian, batas penyimpanan, dan batas riwayat versi']
   ];
   let view = $state('defaults');
   let dialog = $state();
@@ -85,7 +85,8 @@
 
   async function refreshAdmin() {
     try {
-      [usage, members, groups] = await Promise.all([F.getUsage(), F.listMembers(), F.listGroups()]);
+      [usage, members, groups, keep] = await Promise.all([F.getUsage(), F.listMembers(), F.listGroups(), F.getKeepVersions()]);
+      keepInput = keep || null;
       const known = new Set(members.map((m) => m.email));
       for (const e of picked) if (!known.has(e)) picked.delete(e);
       if (filter.startsWith('g:') && !groups.some((g) => `g:${g.id}` === filter)) filter = '';
@@ -187,6 +188,22 @@
     if (raw && v > 0) adminAct(() => F.setLimit(Math.round(v * 1e6)));
   }
   const recount = () => adminAct(() => F.recountUsage());
+
+  // Batas riwayat versi per SOP; kosong atau 0 = tanpa batas.
+  let keep = $state(null);
+  let keepInput = $state(null); // angka dari input; null bila kosong
+  const keepWant = $derived(keepInput == null || keepInput === '' ? 0 : Number(keepInput));
+  const keepValid = $derived(Number.isInteger(keepWant) && keepWant >= 0 && keepWant <= F.KEEP_MAX);
+  function saveKeep(e) {
+    e.preventDefault();
+    if (!keepValid) return ui.alert(`Isi bilangan bulat 0 sampai ${F.KEEP_MAX}, atau kosongkan untuk tanpa batas.`);
+    if (keepWant === keep) return;
+    const n = keepWant;
+    adminAct(async () => {
+      await F.setKeepVersions(n);
+      onnotify(n ? `Riwayat dibatasi ${n} versi terbaru per SOP. Versi yang lebih lama dihapus saat SOP-nya disimpan berikutnya.` : 'Riwayat versi tidak dibatasi.');
+    });
+  }
 
   // Menu klik kanan untuk baris anggota dan grup. Tombol Menu / Shift+F10 pada tombol di baris juga membukanya.
   let menu = $state(null);
@@ -390,6 +407,18 @@
         {:else}
           <small>Memuat…</small>
         {/if}
+      </section>
+      <section data-help="history-limit">
+        <h3>Riwayat versi</h3>
+        <small>
+          Jumlah versi lama yang disimpan untuk setiap SOP di Pustaka Daring. Saat SOP disimpan, versi yang lebih lama dari batas ini
+          dihapus otomatis sehingga ruang penyimpanan tidak terus bertambah. Kosongkan atau isi 0 untuk tanpa batas.
+        </small>
+        <form class="row keep" onsubmit={saveKeep}>
+          <input type="number" min="0" max={F.KEEP_MAX} step="1" bind:value={keepInput} placeholder="Tanpa batas" aria-label="Jumlah versi yang disimpan" disabled={keep === null} />
+          <span class="muted">versi per SOP</span>
+          <button class="btn small primary" disabled={keep === null || !keepValid || keepWant === keep}><Icon name="save" size={14} />Simpan</button>
+        </form>
       </section>
       {:else if view === 'defaults'}
       <section data-help="defaults">
@@ -706,6 +735,17 @@
     color: var(--muted);
     font-size: 0.78rem;
     line-height: 1.45;
+  }
+  .keep {
+    align-items: center;
+  }
+  .row.keep input {
+    flex: none;
+    width: 7rem;
+    min-width: 0;
+  }
+  .keep .muted {
+    font-size: 0.85rem;
   }
   .usage {
     margin: 0 0 0.35rem;

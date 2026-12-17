@@ -108,7 +108,7 @@ test('tur singkat di Pustaka Lokal, Pustaka Daring, Asisten AI, dan Admin', asyn
   const adm = dialogs(page).first();
   await adm.getByRole('button', { name: 'Tur singkat Admin' }).click();
   await expect(tour(page)).toContainText('Admin');
-  for (const [title, page_] of [['Halaman'], ['Bawaan SOP baru', 'Bawaan SOP baru'], ['Anggota', 'Anggota'], ['Grup', 'Grup'], ['Penyimpanan', 'Penyimpanan']]) {
+  for (const [title, page_] of [['Halaman'], ['Bawaan SOP baru', 'Bawaan SOP baru'], ['Anggota', 'Anggota'], ['Grup', 'Grup'], ['Penyimpanan', 'Penyimpanan'], ['Riwayat versi', 'Penyimpanan']]) {
     await tour(page).locator('.next').click();
     await expect(tour(page).locator('h2')).toHaveText(title);
     if (page_) await expect(adm.locator('nav [aria-current="page"]')).toHaveText(page_);

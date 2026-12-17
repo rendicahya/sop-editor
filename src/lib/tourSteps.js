@@ -175,5 +175,11 @@ export const ADMIN_TOUR = [
     target: `${M} [data-help="storage"]`,
     title: 'Penyimpanan',
     text: 'Perkiraan pemakaian penyimpanan daring dan batasnya. Bila batas terlampaui, anggota tidak bisa menyimpan ke Pustaka Daring sampai batasnya dinaikkan atau ada yang dihapus.'
+  },
+  {
+    page: 'storage',
+    target: `${M} [data-help="history-limit"]`,
+    title: 'Riwayat versi',
+    text: 'Batasi jumlah versi lama yang disimpan untuk setiap SOP. Versi yang lebih lama dari batas ini dihapus otomatis saat SOP-nya disimpan, sehingga penyimpanan tidak penuh oleh riwayat.'
   }
 ];
