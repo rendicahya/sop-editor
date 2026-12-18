@@ -546,14 +546,15 @@ export async function pruneVersion(id, rev) {
   const { F, db } = await load();
   const ref = F.doc(db, 'sops', id);
   const vref = F.doc(ref, 'versions', String(rev));
-  await F.runTransaction(db, async (tx) => {
+  return F.runTransaction(db, async (tx) => {
     const cur = await readForWrite(tx, ref);
     const v = await tx.get(vref);
-    if (!v.exists()) return; // sudah dihapus orang lain
+    if (!v.exists()) return 0; // sudah dihapus orang lain
     const size = v.data().size;
     tx.delete(vref);
     tx.update(ref, { totalBytes: cur.totalBytes - size, prunedRev: String(rev), prunedAt: F.serverTimestamp() });
     tx.update(F.doc(db, 'stats/usage'), { bytes: F.increment(-size), lastSop: id });
+    return size;
   }).catch(failed);
 }
 
@@ -586,20 +587,50 @@ export async function setKeepVersions(n) {
  * memangkas) diabaikan karena akan dicoba lagi pada simpanan berikutnya.
  */
 const trimming = new Map();
-function trimHistory(id, rev) {
-  const run = (trimming.get(id) ?? Promise.resolve()).then(() => trimNow(id, rev));
+function queueTrim(id, fn) {
+  const run = (trimming.get(id) ?? Promise.resolve()).catch(() => {}).then(fn);
   trimming.set(id, run);
-  run.then(() => trimming.get(id) === run && trimming.delete(id));
+  run.finally(() => trimming.get(id) === run && trimming.delete(id)).catch(() => {});
+  return run;
 }
-async function trimNow(id, rev) {
-  try {
+function trimHistory(id, rev) {
+  queueTrim(id, async () => {
     const keep = await getKeepVersions();
-    if (!keep) return;
-    const { F, db } = await load();
-    const q = F.query(F.collection(db, KIND, id, 'versions'), F.where('rev', '<', rev - keep));
-    const old = (await F.getDocsFromServer(q)).docs.map((d) => d.data().rev).sort((a, b) => a - b);
-    for (const r of old.slice(0, TRIM_STEP)) await pruneVersion(id, r);
-  } catch {}
+    if (keep) await trimNow(id, rev, keep, TRIM_STEP);
+  }).catch(() => {});
+}
+/** Menghapus versi riwayat dengan rev < rev - keep (paling banyak `max`, dari yang tertua). Hasil: jumlah versi dan bita. */
+async function trimNow(id, rev, keep, max = Infinity) {
+  const { F, db } = await load();
+  const q = F.query(F.collection(db, KIND, id, 'versions'), F.where('rev', '<', rev - keep));
+  const old = (await F.getDocsFromServer(q)).docs.map((d) => d.data().rev).sort((a, b) => a - b);
+  let versions = 0;
+  let bytes = 0;
+  for (const r of old.slice(0, max)) {
+    const size = await pruneVersion(id, r);
+    if (size) [versions, bytes] = [versions + 1, bytes + size];
+  }
+  return { versions, bytes };
+}
+
+/**
+ * Admin: menerapkan batas riwayat ke semua SOP sekarang juga, tanpa menunggu tiap SOP disimpan lagi. SOP di Recycle bin
+ * dilewati. `onprogress(selesai, total)` dipanggil setelah tiap SOP. Hasil: jumlah SOP yang dibersihkan, versi, dan bita.
+ */
+export async function trimAllHistory(onprogress) {
+  const keep = await getKeepVersions();
+  if (!keep) return { docs: 0, versions: 0, bytes: 0 };
+  const { F, db } = await load();
+  const snap = await F.getDocsFromServer(F.collection(db, KIND)).catch(failed);
+  const todo = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((s) => !s.deletedBy && s.rev > keep);
+  const sum = { docs: 0, versions: 0, bytes: 0 };
+  onprogress?.(0, todo.length);
+  for (const [i, s] of todo.entries()) {
+    const r = await queueTrim(s.id, () => trimNow(s.id, s.rev, keep));
+    if (r.versions) [sum.docs, sum.versions, sum.bytes] = [sum.docs + 1, sum.versions + r.versions, sum.bytes + r.bytes];
+    onprogress?.(i + 1, todo.length);
+  }
+  return sum;
 }
 
 /**

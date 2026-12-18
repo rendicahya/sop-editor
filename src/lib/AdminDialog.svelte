@@ -201,8 +201,24 @@
     const n = keepWant;
     adminAct(async () => {
       await F.setKeepVersions(n);
-      onnotify(n ? `Riwayat dibatasi ${n} versi terbaru per SOP. Versi yang lebih lama dihapus saat SOP-nya disimpan berikutnya.` : 'Riwayat versi tidak dibatasi.');
+      onnotify(n ? `Riwayat dibatasi ${n} versi terbaru per SOP. Versi yang lebih lama dihapus saat SOP-nya disimpan berikutnya, atau sekarang lewat Hapus riwayat lama.` : 'Riwayat versi tidak dibatasi.');
     });
+  }
+  // Menerapkan batas ke semua SOP sekarang; null bila tidak berjalan, selain itu { done, total }.
+  let trimProgress = $state(null);
+  async function trimAll() {
+    const msg = `Hapus versi riwayat yang melebihi ${keep} versi terbaru dari semua SOP sekarang? SOP di Recycle bin dilewati. Versi yang dihapus tidak bisa dipulihkan.`;
+    if (trimProgress || !(await ui.confirm(msg, { title: 'Hapus riwayat lama', ok: 'Hapus', danger: true }))) return;
+    trimProgress = { done: 0, total: 0 };
+    try {
+      const r = await F.trimAllHistory((done, total) => (trimProgress = { done, total }));
+      onnotify(r.versions ? `${r.versions} versi riwayat dari ${r.docs} SOP dihapus; ${size(r.bytes)} ruang kembali tersedia.` : 'Tidak ada riwayat yang melebihi batas.');
+    } catch (e) {
+      ui.alert(e.message);
+    } finally {
+      trimProgress = null;
+      refreshAdmin();
+    }
   }
 
   // Menu klik kanan untuk baris anggota dan grup. Tombol Menu / Shift+F10 pada tombol di baris juga membukanya.
@@ -419,6 +435,12 @@
           <span class="muted">versi per SOP</span>
           <button class="btn small primary" disabled={keep === null || !keepValid || keepWant === keep}><Icon name="save" size={14} />Simpan</button>
         </form>
+        {#if keep}
+          <div class="row keep">
+            <button type="button" class="btn small" disabled={!!trimProgress} onclick={trimAll}><Icon name="trash" size={14} />Hapus riwayat lama</button>
+            {#if trimProgress}<span class="muted" role="status">Menghapus… {trimProgress.done}/{trimProgress.total} SOP</span>{:else}<span class="muted">Terapkan batas ke semua SOP sekarang</span>{/if}
+          </div>
+        {/if}
       </section>
       {:else if view === 'defaults'}
       <section data-help="defaults">

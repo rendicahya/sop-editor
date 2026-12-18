@@ -150,3 +150,42 @@ test('batas riwayat versi memangkas versi lama saat SOP disimpan', async ({ page
   const sop = await readDoc(`sops/${await page.evaluate(() => window.__histId)}`);
   expect(Number(sop.totalBytes.integerValue)).toBeGreaterThan(Number(sop.size.integerValue));
 });
+
+test('hapus riwayat lama menerapkan batas ke semua SOP sekaligus', async ({ page }) => {
+  await signIn(page);
+  // Dua SOP dengan riwayat sebelum ada batas: A punya versi 1–4, B hanya versi 1.
+  const ids = await page.evaluate(async () => {
+    const F = await import('/sop-editor/src/lib/faculty.svelte.js');
+    const M = await import('/sop-editor/src/lib/model.js');
+    const make = async (name, saves) => {
+      const doc = M.emptyDocument();
+      doc.header.namaSop = name;
+      let { id, rev } = await F.uploadSop(doc, name);
+      for (let i = 1; i <= saves; i++) {
+        doc.steps[1].kegiatan = `Langkah ${i}`;
+        ({ rev } = await F.saveSop(id, doc, rev));
+      }
+      return id;
+    };
+    return [await make('SOP A', 4), await make('SOP B', 1)];
+  });
+  const revsOf = (id) => page.evaluate(async (id) => (await (await import('/sop-editor/src/lib/faculty.svelte.js')).listVersions(id)).map((v) => v.rev), id);
+  expect(await revsOf(ids[0])).toEqual([4, 3, 2, 1]);
+  const before = Number((await readDoc('stats/usage')).bytes.integerValue);
+
+  const d = await openAdmin(page, 'Penyimpanan');
+  const sec = d.locator('[data-help="history-limit"]');
+  await expect(sec.getByRole('button', { name: 'Hapus riwayat lama' })).toHaveCount(0); // tanpa batas: tidak ada yang dihapus
+  await sec.getByRole('spinbutton', { name: 'Jumlah versi yang disimpan' }).fill('1');
+  await sec.getByRole('button', { name: 'Simpan' }).click();
+  await sec.getByRole('button', { name: 'Hapus riwayat lama' }).click();
+  await answer(page, 'Hapus');
+  await expect(page.getByText('3 versi riwayat dari 1 SOP dihapus', { exact: false })).toBeVisible();
+  await expect(sec.getByRole('button', { name: 'Hapus riwayat lama' })).toBeEnabled();
+
+  expect(await revsOf(ids[0])).toEqual([4]);
+  expect(await revsOf(ids[1])).toEqual([1]);
+  const a = await readDoc(`sops/${ids[0]}`);
+  expect(a.prunedRev.stringValue).toBe('3');
+  expect(Number((await readDoc('stats/usage')).bytes.integerValue)).toBeLessThan(before);
+});
